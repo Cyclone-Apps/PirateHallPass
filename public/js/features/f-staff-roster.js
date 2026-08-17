@@ -28,20 +28,43 @@ function bindRosterEvents() {
 
         // 2. Add New Teacher Manually
         if (e.target.id === "btn-save-new-teacher") {
-            const name = document.getElementById("new-teacher-name").value.trim();
-            const email = document.getElementById("new-teacher-email").value.trim().toLowerCase();
-            if (!name || !email) return alert("Please fill out both Name and Email.");
-            
-            e.target.innerText = "Saving...";
-            try {
-                await setDoc(doc(db, "users", email), { displayName: name, email: email, role: "teacher" }, { merge: true });
-                document.getElementById("new-teacher-name").value = "";
-                document.getElementById("new-teacher-email").value = "";
-                document.getElementById("add-teacher-modal")?.classList.add("hidden");
-                alert("Teacher successfully added to the database!");
-            } catch (err) { alert("Error adding teacher."); }
-            e.target.innerText = "Save Teacher";
-        }
+    // 1. Get values from the correct three inputs
+    const firstName = document.getElementById("new-teacher-fname").value.trim();
+    const lastName = document.getElementById("new-teacher-lname").value.trim();
+    const email = document.getElementById("new-teacher-email").value.trim().toLowerCase();
+    
+    // 2. Validate all three fields
+    if (!firstName || !lastName || !email) {
+        return alert("Please fill out First Name, Last Name, and Email.");
+    }
+    
+    // 3. Combine names for your database's displayName field
+    const fullName = `${firstName} ${lastName}`;
+    
+    e.target.innerText = "Saving...";
+    
+    try {
+        // 4. Save to database using the combined name
+        await setDoc(doc(db, "users", email), { 
+            displayName: fullName, 
+            email: email, 
+            role: "teacher" 
+        }, { merge: true });
+        
+        // 5. Clear the correct inputs and close modal
+        document.getElementById("new-teacher-fname").value = "";
+        document.getElementById("new-teacher-lname").value = "";
+        document.getElementById("new-teacher-email").value = "";
+        document.getElementById("add-teacher-modal")?.classList.add("hidden");
+        
+        alert("Teacher successfully added to the database!");
+    } catch (err) { 
+        alert("Error adding teacher."); 
+        console.error("Save error:", err);
+    }
+    
+    e.target.innerText = "Save Teacher";
+}
 
         // 3. Lunch Pill Toggles
         if (e.target.classList.contains("lunch-option")) {
