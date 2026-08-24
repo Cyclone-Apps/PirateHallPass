@@ -124,6 +124,56 @@ export const schoolMapSVG = `
     <g class="map-node" data-id="Auditorium Lobby Fountain" data-corridor="Auditorium Lobby"><rect class="zone-box" x="1428" y="835" width="50" height="50" rx="25"/><text class="lbl-room" x="1453" y="860" style="font-size: 42px;" text-anchor="middle" dominant-baseline="central">🚰</text></g>
     <g class="map-node" data-id="Office Vending" data-corridor="Main Entrance"><rect class="zone-box" x="993" y="105" width="50" height="50" rx="25"/><text class="lbl-room" x="1018" y="130" style="font-size: 42px;" text-anchor="middle" dominant-baseline="central">🥤</text></g>
     <g class="map-node" data-id="Gym Lobby Vending" data-corridor="Gym Lobby"><rect class="zone-box" x="1053" y="505" width="50" height="50" rx="25"/><text class="lbl-room" x="1078" y="530" style="font-size: 42px;" text-anchor="middle" dominant-baseline="central">🥤</text></g>
+    <!-- 100s Locker (Doubled Size) -->
+    <g class="map-node" data-id="100s Locker" data-corridor="100 Hallway">
+        <rect class="zone-box" x="625" y="75" width="100" height="100" rx="16"/>
+        <svg x="645" y="85" width="60" height="80" viewBox="0 0 520 810">
+            <!-- Cabinet Side & Outer Frame -->
+            <polygon points="35,75 85,35 85,775 35,725" fill="#2c2f32"/>
+            <polygon points="85,35 465,55 465,735 85,775" fill="#1f2123"/>
+            <!-- Door 1 -->
+            <polygon points="91,45 207,51 207,750 91,762" fill="#d61c1c"/>
+            <polygon points="132,61 165,63 165,76 132,74" fill="#cfd4da"/> 
+            <rect x="112" y="85" width="74" height="25" fill="#780808" rx="2"/> 
+            <polygon points="126,374 171,376 171,419 126,420" fill="#cfd4da"/> 
+            <!-- Door 2 -->
+            <polygon points="215,52 334,58 334,737 215,749" fill="#ce1a1a"/>
+            <polygon points="257,68 291,70 291,81 257,80" fill="#cfd4da"/>
+            <rect x="236" y="90" width="76" height="25" fill="#780808" rx="2"/>
+            <polygon points="251,372 297,373 297,416 251,417" fill="#cfd4da"/>
+            <!-- Door 3 -->
+            <polygon points="342,58 459,65 459,724 342,736" fill="#c41616"/>
+            <polygon points="384,74 417,76 417,87 384,85" fill="#cfd4da"/>
+            <rect x="363" y="96" width="74" height="25" fill="#780808" rx="2"/>
+            <polygon points="378,369 422,371 422,412 378,413" fill="#cfd4da"/>
+        </svg>
+    </g>
+
+    <!-- 300s Locker (Doubled Size) -->
+    <g class="map-node" data-id="300s Locker" data-corridor="300 Hallway">
+        <rect class="zone-box" x="295" y="625" width="100" height="100" rx="16"/>
+        <svg x="315" y="635" width="60" height="80" viewBox="0 0 520 810">
+            <!-- Cabinet Side & Outer Frame -->
+            <polygon points="35,75 85,35 85,775 35,725" fill="#2c2f32"/>
+            <polygon points="85,35 465,55 465,735 85,775" fill="#1f2123"/>
+            <!-- Door 1 -->
+            <polygon points="91,45 207,51 207,750 91,762" fill="#d61c1c"/>
+            <polygon points="132,61 165,63 165,76 132,74" fill="#cfd4da"/> 
+            <rect x="112" y="85" width="74" height="25" fill="#780808" rx="2"/> 
+            <polygon points="126,374 171,376 171,419 126,420" fill="#cfd4da"/> 
+            <!-- Door 2 -->
+            <polygon points="215,52 334,58 334,737 215,749" fill="#ce1a1a"/>
+            <polygon points="257,68 291,70 291,81 257,80" fill="#cfd4da"/>
+            <rect x="236" y="90" width="76" height="25" fill="#780808" rx="2"/>
+            <polygon points="251,372 297,373 297,416 251,417" fill="#cfd4da"/>
+            <!-- Door 3 -->
+            <polygon points="342,58 459,65 459,724 342,736" fill="#c41616"/>
+            <polygon points="384,74 417,76 417,87 384,85" fill="#cfd4da"/>
+            <rect x="363" y="96" width="74" height="25" fill="#780808" rx="2"/>
+            <polygon points="378,369 422,371 422,412 378,413" fill="#cfd4da"/>
+        </svg>
+    </g>
+    
 
     <g class="map-node" data-id="principal" data-corridor="100 Hallway">
         <rect class="zone-box" x="893" y="0" width="50" height="50" rx="25" style="cursor: pointer;" />

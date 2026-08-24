@@ -1112,12 +1112,14 @@ document.addEventListener("click", async (e) => {
             return; // Halt pass creation immediately
         }
 
-        // 2. Block disabled rooms (Defense in depth in case they bypassed the map!)
-        if (window.sysInfo.disabledRooms && window.sysInfo.disabledRooms[destLower]) {
+        // 2. Block disabled rooms OR disabled parent corridors (Defense in depth!)
+        const nodeCorridor = getCorridorForRoom(dest)?.toLowerCase();
+
+        if (window.sysInfo.disabledRooms && (window.sysInfo.disabledRooms[destLower] || (nodeCorridor && window.sysInfo.disabledRooms[nodeCorridor]))) {
             const userRole = window.currentUser?.role || "student";
             if (userRole !== "admin" && userRole !== "teacher" && userRole !== "staff") {
                 hideLoading(); // Turn off the spinner
-                alert(`🚫 ${dest} is currently unavailable for selection.`);
+                alert(`🚫 ${dest} is currently unavailable due to hallway/room restrictions.`);
                 return; // Halt pass creation immediately
             }
         }

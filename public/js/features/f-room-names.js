@@ -183,8 +183,16 @@ export function getTeachersForRoom(roomName) {
 // ==========================================
 export function isNoCheckInRoom(roomName, sysInfoCache) {
     if (!roomName) return false;
-    const matchKey = roomName.toLowerCase().replace(/^room\s+/i, '').trim();
     
+    const lowerName = roomName.toLowerCase().trim();
+    const matchKey = lowerName.replace(/^room\s+/i, '');
+    
+    // 1. HARDCODED OVERRIDE: Lockers never require check-in
+    if (lowerName.includes("locker")) {
+        return true;
+    }
+
+    // 2. CHECK DATABASE (Firebase)
     let skipList = {};
     if (sysInfoCache && (sysInfoCache.skipCheckInRooms || sysInfoCache.noCheckInRooms)) {
         skipList = sysInfoCache.skipCheckInRooms || sysInfoCache.noCheckInRooms;
@@ -192,7 +200,7 @@ export function isNoCheckInRoom(roomName, sysInfoCache) {
         skipList = window.sysInfo.skipCheckInRooms || window.sysInfo.noCheckInRooms;
     }
     
-    return !!(skipList[matchKey] || skipList[roomName.toLowerCase().trim()]);
+    return !!(skipList[matchKey] || skipList[lowerName]);
 }
 
 // ==========================================
