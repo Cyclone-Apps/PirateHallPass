@@ -10,7 +10,18 @@
     <link rel="stylesheet" href="css/student.css"> 
     
     <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-    <script>eruda.init();</script>
+    <script>
+        // Only initialize Eruda if the 10-minute window is currently active
+        const activeUntil = localStorage.getItem('eruda_active_until');
+        if (activeUntil && Date.now() < parseInt(activeUntil)) {
+            eruda.init();
+            
+            // Automatically remove it when the remaining time expires
+            setTimeout(() => {
+                if (eruda._isInit) eruda.destroy(); // Completely removes the icon
+            }, parseInt(activeUntil) - Date.now());
+        }
+    </script>
 </head>
 <body id="student-body">
 

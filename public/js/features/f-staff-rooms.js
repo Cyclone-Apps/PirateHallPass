@@ -251,31 +251,12 @@ window.openRoomAssignmentsModal = async function(user) {
 // ⚠️ MISSING ROOM WARNING SYSTEM
 // ==========================================
 export function checkMissingRoomsWarning(roomAssignments) {
-    let hasMissing = false;
-    let isFullyMissing = (!roomAssignments || !roomAssignments.lunchTrack);
-
-    if (!isFullyMissing) {
-        // Only flag missing data for the periods dictated by their selected track
-        let requiredPeriods = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-        if (roomAssignments.lunchTrack === "JH") {
-            requiredPeriods = [1, 2, 'WIN', 3, 4, 5, 6, 7, 8, 9];
-        }
-
-        requiredPeriods.forEach(p => {
-            if (!roomAssignments[p] || !roomAssignments[p].room || roomAssignments[p].room === "") {
-                hasMissing = true;
-            }
-        });
-    }
-
-    if (isFullyMissing) {
-        window.staffRoomWarningText = `<div style="background: #ffebee; color: #c62828; padding: 10px; border-radius: 4px; border-left: 4px solid #c62828; font-weight: bold; text-align: center; margin-bottom: 5px;">🛑 Action Required: You must configure your Room Assignments!</div>`;
-    } else if (hasMissing) {
-        window.staffRoomWarningText = `<div style="background: #fff3cd; color: #856404; padding: 10px; border-radius: 4px; border-left: 4px solid #ffeeba; text-align: center; margin-bottom: 5px;">⚠️ Reminder: You have unassigned periods. Please update your Room Assignments.</div>`;
-    } else {
-        window.staffRoomWarningText = ""; 
-    }
+    // Feature disabled: We no longer flag missing rooms or inject warnings into the message center.
+    // The export is kept intact to prevent import errors in other files!
     
+    window.staffRoomWarningText = ""; 
+    
+    // We keep the render call so if they save, it clears any cached warnings instantly
     if (typeof window.renderTeacherMessageCenter === "function") {
         window.renderTeacherMessageCenter();
     }

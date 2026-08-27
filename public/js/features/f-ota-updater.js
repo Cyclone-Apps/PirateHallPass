@@ -161,6 +161,14 @@ export function initOTAUpdater() {
                     <button id="btn-force-update" style="display: block; width: 100%; padding: 15px; background: #c62828; color: white; border: none; border-radius: 6px; font-size: 1.1rem; font-weight: bold; cursor: pointer;">
                         ⚠️ Force Hard Update & Reload
                     </button>
+
+                    <!-- 🐛 HIDDEN ERUDA TRIGGER (Wrench Icon) -->
+                    <div style="text-align: center; margin-top: 15px;">
+                        <button id="btn-open-eruda" style="background: none; border: none; font-size: 1.5rem; cursor: pointer; opacity: 0.2; transition: opacity 0.2s;">
+                            🔧
+                        </button>
+                    </div>
+
                 </div>
             </div>
         `;
@@ -402,7 +410,68 @@ export function initOTAUpdater() {
             }, 500);
         };
     }
-}
+
+    // ==========================================
+    // 🐛 ERUDA DEBUGGER LISTENER (PASSWORD PROTECTED)
+    // ==========================================
+    const btnOpenEruda = document.getElementById('btn-open-eruda');
+    if (btnOpenEruda) {
+        btnOpenEruda.onclick = () => {
+            const now = Date.now();
+            const lockoutUntil = parseInt(localStorage.getItem('eruda_lockout_until') || '0');
+            
+            // 1. Check if currently locked out
+            if (now < lockoutUntil) {
+                const minsLeft = Math.ceil((lockoutUntil - now) / 60000);
+                alert(`🚫 Too many attempts. Locked out for ${minsLeft} more minute(s).`);
+                return;
+            }
+
+            // 2. Prompt for Password
+            const pwd = prompt("Enter Developer Password:");
+            if (pwd === null) return; // User clicked Cancel
+
+            // 3. Verify Password
+            if (pwd === "1350") {
+                // Success! Reset strikes and set active timer for 10 minutes
+                localStorage.setItem('eruda_strikes', '0');
+                const tenMins = 10 * 60 * 1000;
+                localStorage.setItem('eruda_active_until', (now + tenMins).toString());
+                
+                if (typeof eruda !== 'undefined') {
+                    // Initialize if it wasn't already running
+                    if (!eruda._isInit) eruda.init();
+                    
+                    eruda.show();
+                    alert("✅ Debugger enabled for 10 minutes.");
+                    
+                    // Auto-remove after 10 minutes
+                    setTimeout(() => { 
+                        if (eruda._isInit) eruda.destroy(); 
+                        alert("⏱️ Debugger session expired.");
+                    }, tenMins);
+                } else {
+                    alert("⚠️ Eruda script is not loaded on this page.");
+                }
+            } else {
+                // Failure! Log a strike
+                let strikes = parseInt(localStorage.getItem('eruda_strikes') || '0') + 1;
+                
+                if (strikes >= 3) {
+                    // 3 Strikes = 10 minute lockout
+                    localStorage.setItem('eruda_lockout_until', (now + (10 * 60 * 1000)).toString());
+                    localStorage.setItem('eruda_strikes', '0'); // Reset strikes for after lockout
+                    alert("🚫 Incorrect password 3 times. Debugger locked for 10 minutes.");
+                } else {
+                    // Still have tries left
+                    localStorage.setItem('eruda_strikes', strikes.toString());
+                    alert(`❌ Incorrect password. ${3 - strikes} attempt(s) remaining.`);
+                }
+            }
+        };
+    }
+
+} // <--- THIS BRACE ENDS THE initOTAUpdater() FUNCTION
 
 // Helper to open the modal
 export function openOTAModal() {
