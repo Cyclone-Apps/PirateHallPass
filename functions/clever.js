@@ -63,6 +63,33 @@ exports.nightlyStudentSync = onSchedule({
         console.log(`✅ Loaded ${Object.keys(studentMap).length} students into memory cache.`);
 
         // ---------------------------------------------------------
+        // PHASE 1.5: Fetch Active Terms & Determine Current Semester
+        // ---------------------------------------------------------
+        console.log("📥 Step 1.5: Fetching terms to determine active semester...");
+        const termsResponse = await axios.get("https://api.clever.com/v3.0/terms", {
+            headers: { Authorization: `Bearer ${CLEVER_DISTRICT_TOKEN}` }
+        });
+        
+        // Get today's date in YYYY-MM-DD format to match Clever's API
+        const today = new Date().toISOString().split("T")[0]; 
+        let activeTermIds = [];
+        
+        const terms = termsResponse.data.data || [];
+        terms.forEach(item => {
+            const term = item.data;
+            // Check if today falls between the term's start and end dates
+            if (term.start_date <= today && term.end_date >= today) {
+                activeTermIds.push(term.id);
+            }
+        });
+
+        if (activeTermIds.length === 0) {
+            console.warn(`⚠️ No active term found for today (${today}). Sections will not be filtered!`);
+        } else {
+            console.log(`✅ Found ${activeTermIds.length} active term(s). Applying filter...`);
+        }
+
+        // ---------------------------------------------------------
         // PHASE 2: Fetch All Class Sections & Map to Student Schedules
         // ---------------------------------------------------------
         console.log("📥 Step 2: Fetching academic sections and building schedules...");
@@ -76,6 +103,13 @@ exports.nightlyStudentSync = onSchedule({
             const sections = response.data.data || [];
             sections.forEach(item => {
                 const sec = item.data;
+                const termId = sec.term_id;
+
+                // 🔥 THE FIX: If we have active terms, skip any section that doesn't belong to them!
+                if (activeTermIds.length > 0 && !activeTermIds.includes(termId)) {
+                    return; 
+                }
+
                 const period = sec.period || "Unknown";
                 const className = sec.name || "Unnamed Class";
                 const primaryTeacherId = sec.teacher || (sec.teachers && sec.teachers[0]) || "";
