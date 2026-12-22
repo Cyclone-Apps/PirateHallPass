@@ -14,6 +14,7 @@ import { getAdjustedNow } from "./modules/time-engine.js";
 import { checkMissingRoomsWarning } from "./features/f-staff-rooms.js";
 import { renderRetroPassModal } from "./features/f-retro-pass.js";
 import { initFixIssuesTab, processStuckPasses } from './features/f-edit-pass.js';
+import { startBackgroundSweeper } from './features/pass-sweeper.js'; // 🌟 NEW IMPORT
 
 window.cancelPass = cancelScheduledPass;
 
@@ -40,6 +41,9 @@ if (btnLogin) btnLogin.addEventListener("click", handleGoogleLogin);
 
 initAuthListener("teacher", async (user, role) => {
     console.log(`Welcome Teacher: ${user.displayName}`);
+
+    // 🚀 1. START BACKGROUND SWEEPER
+    startBackgroundSweeper(user.email);
 
     // 🚀 2. CHECK ROOMS ON LOGIN 
     // Wait a tiny fraction of a second to ensure the DOM is fully un-hidden

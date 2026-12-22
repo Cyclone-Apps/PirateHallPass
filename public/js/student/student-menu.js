@@ -1,7 +1,14 @@
 // =====================================================================
 // 🏫 DAILY INFO & MENU ENGINE
-// FILE: public/js/modules/student-ui/ui-menus.js
+// FILE: public/js/student/student-menu.js
 // =====================================================================
+
+import { db } from "../firebase-config.js";
+import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+// Attach global toggle state and function so the HTML button can trigger it
+window.showingTomorrow = window.showingTomorrow || false;
+window.menuData = window.menuData || { today: "🔄 Loading...", tomorrow: "🔄 Loading..." };
 
 window.toggleMenuDay = function() {
     window.showingTomorrow = !window.showingTomorrow;
@@ -25,6 +32,9 @@ window.updateMenuUI = function() {
     }
 };
 
+/**
+ * Helper function to style B- (Breakfast) and L- (Lunch) tags.
+ */
 function parseMenuData(menuStr) {
     if (!menuStr) return "<div style='color: #666;'>Menu data unavailable.</div>";
     
@@ -33,23 +43,28 @@ function parseMenuData(menuStr) {
     
     parts.forEach(part => {
         let cleanPart = part.trim();
+        // Skip empty lines to prevent awkward spacing
+        if (!cleanPart) return; 
+        
         if (cleanPart.toUpperCase().startsWith('B-')) {
-            html += `<div style="margin-bottom: 8px;"><strong style="color: var(--pirate-red);">Breakfast:</strong> <span style="color: black;">${cleanPart.substring(2).trim()}</span></div>`;
+            html += `<div style="margin-bottom: 4px;"><strong style="color: var(--pirate-red);">Breakfast:</strong> <span style="color: black;">${cleanPart.substring(2).trim()}</span></div>`;
         } else if (cleanPart.toUpperCase().startsWith('L-')) {
-            html += `<div style="margin-bottom: 8px;"><strong style="color: var(--pirate-red);">Lunch:</strong> <span style="color: black;">${cleanPart.substring(2).trim()}</span></div>`;
+            html += `<div style="margin-bottom: 4px;"><strong style="color: var(--pirate-red);">Lunch:</strong> <span style="color: black;">${cleanPart.substring(2).trim()}</span></div>`;
         } else {
-            html += `<div style="margin-bottom: 8px; color: black;">${cleanPart}</div>`;
+            html += `<div style="margin-bottom: 4px; color: black;">${cleanPart}</div>`;
         }
     });
     return html;
 }
 
-export function initializeRotationDayEngine(db, onSnapshot, doc) {
-    if (!db || !onSnapshot || !doc) return;
-
+/**
+ * Initializes the real-time listener for the school's daily_info document.
+ */
+export function initializeRotationDayEngine() {
+    console.log("🔄 [MENU ENGINE] Starting real-time listener for Daily Info...");
+    
     onSnapshot(doc(db, "system", "daily_info"), (docSnap) => {
         const schedRotationEl = document.getElementById("schedule-rotation-display");
-        const menuRotationEl = document.getElementById("menu-rotation-display");
         
         if (docSnap.exists()) {
             const data = docSnap.data();
@@ -57,17 +72,7 @@ export function initializeRotationDayEngine(db, onSnapshot, doc) {
             window.currentRotationDayText = data.rotationDay || "Regular Day";
             window.currentAdminAnnouncementText = data.announcements || "";
             
-            const announcementContainer = document.getElementById("admin-messages-container");
-            const adminWidget = document.getElementById("admin-messages-widget");
-            
-            if (announcementContainer && adminWidget && !adminWidget.style.background.includes("ffebee")) {
-                announcementContainer.innerHTML = window.currentAdminAnnouncementText 
-                    ? `<div style="padding: 5px;">${window.currentAdminAnnouncementText}</div>`
-                    : `<p style="color: #888; font-style: italic; margin: 5px 0; text-align: center;">No active announcements.</p>`;
-            }
-            
             if (schedRotationEl) schedRotationEl.innerText = window.currentRotationDayText;
-            if (menuRotationEl) menuRotationEl.innerText = window.currentRotationDayText;
             
             window.menuData.today = parseMenuData(data.lunchMenu);
             window.menuData.tomorrow = parseMenuData(data.tomorrowMenu);
@@ -75,12 +80,10 @@ export function initializeRotationDayEngine(db, onSnapshot, doc) {
         } else {
             window.currentRotationDayText = "Regular Schedule";
             if (schedRotationEl) schedRotationEl.innerText = window.currentRotationDayText;
-            if (menuRotationEl) menuRotationEl.innerText = window.currentRotationDayText;
             window.menuData.today = "<div style='color: #666;'>Menu data unavailable.</div>";
             window.menuData.tomorrow = "<div style='color: #666;'>Menu data unavailable.</div>";
         }
         
         if (typeof window.updateMenuUI === "function") window.updateMenuUI();
-        if (typeof window.updateEmergencyUI === "function") window.updateEmergencyUI();
     });
 }

@@ -1,125 +1,165 @@
-import { renderPassList } from '../modules/ui-widgets.js';
-import { updatePassStatus } from '../modules/pass-engine.js';
+// =====================================================================
+// ✏️ EDIT PASS MODAL & TEACHER FIX ISSUES CONTROLLER
+// FILE: public/js/features/f-edit-pass.js
+// =====================================================================
+import { renderPassList } from "../modules/ui-widgets.js";
+import { showWidgetToast, confirmWidgetAction } from "../modules/ui-widgets/widget-dialogs.js";
+import { updatePassStatus } from "../modules/pass-engine.js";
 import { db } from "../firebase-config.js";
-import { collection, doc, getDoc, getDocs, updateDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { isComplexPass } from "../../settings.js";
+import {
+    collection,
+    doc,
+    getDocs,
+    updateDoc,
+    deleteDoc,
+    Timestamp
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
-/**
- * Initializes the Fix Issues tab logic
- */
+// Standardized set-name locations matching Student UI & settings.js (0 DB reads)
+const COMPLEX_LOCATIONS = ["Guidance (Mauss)", "Nurse", "Library", "Elementary"];
+const SIMPLE_LOCATIONS = {
+    Restroom: [
+        "Junior High Hall Girls Restroom", "Junior High Hall Boys Restroom",
+        "Gym Lobby Girls Restroom", "Gym Lobby Boys Restroom",
+        "Office Lobby Girls Restroom", "Office Lobby Boys Restroom",
+        "Auditorium Girls Restroom", "Auditorium Boys Restroom"
+    ],
+    Drink: [
+        "Junior High Hall Drinking Fountain", "Guidance Hall Drinking Fountain",
+        "Gym Lobby Drinking Fountain", "Band-Gym Drinking Fountain",
+        "Office Lobby Drinking Fountain", "Drinking Fountain by Room 108",
+        "Auditorium Lobby Drinking Fountain"
+    ],
+    Locker: ["Locker"]
+};
+const OFFICE_ROLES = new Set(["Superintendent", "Principal", "HS Secretary", "Super. Secretary", "Director of Business"]);
+
+// Session cache to avoid re-scanning `users` on every Edit click
+let cachedDirectory = null;
+
+const esc = (v) => String(v ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+async function getUserDirectory() {
+    if (cachedDirectory) return cachedDirectory;
+
+    const snap = await getDocs(collection(db, "users"));
+    const students = [];
+    const staff = [];
+
+    snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        const email = d.email || (docSnap.id.includes("@") ? docSnap.id : "");
+
+        if (d.role === "student") {
+            const name = d.displayName || `${d.firstName || ""} ${d.lastName || ""}`.trim() || email || docSnap.id;
+            students.push({ id: docSnap.id, name, email });
+        } else if (d.lastName || d.displayName) {
+            const fullName = `${d.firstName || ""} ${d.lastName || ""}`.trim();
+            const friendlyName = d.lastName ? `${d.title ? `${d.title} ` : ""}${d.lastName}`.trim() : (d.displayName || fullName);
+            staff.push({
+                id: docSnap.id,
+                friendlyName,
+                fullName: fullName || d.displayName || friendlyName,
+                exactDisplayName: d.displayName || fullName || friendlyName,
+                lastName: d.lastName || "",
+                category: OFFICE_ROLES.has(d.category) ? "Office" : "Staff"
+            });
+        }
+    });
+
+    students.sort((a, b) => a.name.localeCompare(b.name));
+    staff.sort((a, b) => (a.lastName || a.friendlyName).localeCompare(b.lastName || b.friendlyName));
+
+    cachedDirectory = { students, staff };
+    return cachedDirectory;
+}
+
+// =====================================================================
+// 🛠️ TEACHER FIX ISSUES TAB & STALE PASS ACTIONS
+// =====================================================================
+
 export function initFixIssuesTab() {
-    const tabToday = document.getElementById('tab-history-today');
-    const tabYesterday = document.getElementById('tab-history-yesterday');
-    const tabIssues = document.getElementById('tab-history-issues');
-    
-    const listToday = document.getElementById('list-history-today');
-    const listYesterday = document.getElementById('list-history-yesterday');
-    const listIssues = document.getElementById('list-history-issues');
-
+    const tabToday = document.getElementById("tab-history-today");
+    const tabYesterday = document.getElementById("tab-history-yesterday");
+    const tabIssues = document.getElementById("tab-history-issues");
     if (!tabIssues) return;
 
-    tabIssues.addEventListener('click', () => {
-        // Toggle Active States
-        tabToday.style.background = '#e0e0e0'; tabToday.style.color = '#333';
-        tabYesterday.style.background = '#e0e0e0'; tabYesterday.style.color = '#333';
-        tabIssues.style.background = '#c62828'; tabIssues.style.color = 'white';
+    tabIssues.addEventListener("click", () => {
+        if (tabToday) { tabToday.style.background = "#e0e0e0"; tabToday.style.color = "#333"; }
+        if (tabYesterday) { tabYesterday.style.background = "#e0e0e0"; tabYesterday.style.color = "#333"; }
+        tabIssues.style.background = "#c62828";
+        tabIssues.style.color = "white";
 
-        // Toggle Views
-        listToday.classList.add('hidden');
-        listYesterday.classList.add('hidden');
-        listIssues.classList.remove('hidden');
+        document.getElementById("list-history-today")?.classList.add("hidden");
+        document.getElementById("list-history-yesterday")?.classList.add("hidden");
+        document.getElementById("list-history-issues")?.classList.remove("hidden");
     });
 }
 
-/**
- * Filters and routes stuck passes to the Fix Issues tab.
- * Call this inside your main pass listener whenever passes are fetched.
- */
 export function processStuckPasses(stalePasses, currentUser) {
-    const tabIssues = document.getElementById('tab-history-issues');
-    const issuesCount = document.getElementById('issues-count');
+    const tabIssues = document.getElementById("tab-history-issues");
+    const issuesCount = document.getElementById("issues-count");
     if (!tabIssues) return;
 
-    // 🕵️ LOG: Who does the computer think is logged in?
-    console.log(`[STALE FILTER] Processing for user:`, currentUser?.displayName);
-
-    // 1. TEACHER CHECK (Enforces accountability + catches orphans)
-    const myStalePasses = stalePasses.filter(pass => {
-        const hasOriginTeacher = pass.originTeacher && pass.originTeacher !== "Unknown" && pass.originTeacher.trim() !== "";
-        const hasTargetTeacher = pass.targetTeacher && pass.targetTeacher !== "Unknown" && pass.targetTeacher.trim() !== "";
-        const isOrphanedPass = !hasOriginTeacher && !hasTargetTeacher;
-
-        const isMine = pass.originTeacher === currentUser?.displayName || 
-               pass.targetTeacher === currentUser?.displayName ||
-               pass.senderName === currentUser?.displayName || 
-               currentUser?.role === 'admin' ||
-               isOrphanedPass; 
-               
-        // 🕵️ LOG: Why is it keeping/rejecting this pass?
-        console.log(`[STALE FILTER] Pass ${pass.id} | Target: "${pass.targetTeacher}" | Origin: "${pass.originTeacher}" | Is Mine? ${isMine}`);
-
-        return isMine;
+    const myStalePasses = stalePasses.filter((pass) => {
+        const hasOrigin = pass.originTeacher && pass.originTeacher !== "Unknown" && pass.originTeacher.trim() !== "";
+        const hasTarget = pass.targetTeacher && pass.targetTeacher !== "Unknown" && pass.targetTeacher !== "No Receiving Teacher" && pass.targetTeacher.trim() !== "";
+        return pass.originTeacher === currentUser?.displayName
+            || pass.targetTeacher === currentUser?.displayName
+            || pass.senderName === currentUser?.displayName
+            || currentUser?.role === "admin"
+            || (!hasOrigin && !hasTarget);
     });
-    
-    // 🕵️ LOG: Final count
-    console.log(`[STALE FILTER] Total passes surviving the filter:`, myStalePasses.length);
 
+    const issuesList = document.getElementById("list-history-issues");
     if (myStalePasses.length > 0) {
-        tabIssues.classList.remove('hidden');
-        tabIssues.style.display = 'flex';
-        issuesCount.innerText = myStalePasses.length;
-        
-        renderPassList(myStalePasses, 'list-history-issues', 'issues-count');
-        tabIssues.style.animation = "pulseAlert 2s infinite";
+        tabIssues.classList.remove("hidden");
+        tabIssues.style.display = "flex";
+        if (issuesCount) issuesCount.innerText = myStalePasses.length;
 
-        // 🌟 NEW: Auto-open the tab if it's currently hidden
-        if (document.getElementById('list-history-issues').classList.contains('hidden')) {
-            tabIssues.click();
-        }
-        
+        renderPassList(myStalePasses, "list-history-issues", "issues-count");
+        tabIssues.style.animation = "pulseAlert 2s infinite";
+        if (issuesList?.classList.contains("hidden")) tabIssues.click();
     } else {
-        tabIssues.classList.add('hidden');
-        document.getElementById('list-history-issues').innerHTML = "";
+        tabIssues.classList.add("hidden");
+        if (issuesList) issuesList.innerHTML = "";
     }
 }
 
-// 🌟 GLOBAL BUTTON ACTIONS
 window.resolveStalePass = async (passId, action) => {
-    const { getFirestore, doc, updateDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js");
-    const db = getFirestore();
-
-    if (action === 'deleted') {
-        if (confirm("Are you sure you want to delete this pass record entirely?")) {
+    try {
+        if (action === "deleted") {
+            const ok = await confirmWidgetAction("Delete Pass Record", "Delete this pass record entirely?", "Delete");
+            if (!ok) return;
             await deleteDoc(doc(db, "passes", passId));
+            showWidgetToast("Unverified pass deleted.");
+        } else if (action === "completed") {
+            const ok = await confirmWidgetAction("Complete Pass", "Mark this pass as properly completed?", "Complete");
+            if (!ok) return;
+            await updateDoc(doc(db, "passes", passId), { status: "completed", needsVerification: false });
+            showWidgetToast("Pass marked as completed.");
+        } else if (action === "acknowledge") {
+            await updateDoc(doc(db, "passes", passId), { needsVerification: false });
+            showWidgetToast("Alert acknowledged.");
         }
-    } else if (action === 'completed') {
-        if (confirm("Mark this pass as properly completed?")) {
-            await updateDoc(doc(db, "passes", passId), {
-                status: 'completed',
-                needsVerification: false // Removes the flag so it clears from the red tab!
-            });
-        }
-    } else if (action === 'acknowledge') {
-        await updateDoc(doc(db, "passes", passId), {
-            needsVerification: false // Keeps it 'cancelled' but clears it from the red tab
-        });
+    } catch (error) {
+        console.error("Error resolving stale pass:", error);
+        showWidgetToast("Failed to update pass.", true);
     }
 };
 
-/**
- * Exportable helper to quickly cancel a stuck pass
- */
 export async function forceCloseStuckPass(passId) {
-    if (confirm("Are you sure you want to cancel this old pass and remove it from the system?")) {
-        // Leverages your existing updatePassStatus function
-        await updatePassStatus(passId, "cancelled"); 
-    }
+    const ok = await confirmWidgetAction("Cancel Old Pass", "Cancel this old pass and remove it from the system?", "Cancel Pass");
+    if (ok) await updatePassStatus(passId, "cancelled");
 }
 
-/**
- * Opens a robust edit modal pre-filled with the pass's current data.
- * @param {string} passId - The Firestore document ID of the pass
- * @param {object} passData - The current data object for the pass
- */
+// =====================================================================
+// ✏️ FULL EDIT / FLAG PASS MODAL
+// =====================================================================
+
 export async function openFullEditPassModal(passId, passData) {
     let modal = document.getElementById("full-edit-pass-modal");
     if (!modal) {
@@ -131,28 +171,23 @@ export async function openFullEditPassModal(passId, passData) {
         modal.style.display = "flex";
     }
 
-    // Helper functions to convert Firebase Timestamps to HTML input formats
-    const formatTimeForInput = (ts) => {
-        if (!ts) return "";
-        const d = typeof ts.toDate === 'function' ? ts.toDate() : new Date(ts);
-        return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
+    const toDate = (ts) => {
+        if (!ts) return null;
+        const d = typeof ts.toDate === "function" ? ts.toDate() : typeof ts.seconds === "number" ? new Date(ts.seconds * 1000) : new Date(ts);
+        return Number.isNaN(d.getTime()) ? null : d;
     };
-    
-    const formatDateForInput = (ts) => {
-        if (!ts) return "";
-        const d = typeof ts.toDate === 'function' ? ts.toDate() : new Date(ts);
-        const year = d.getFullYear();
-        const month = (d.getMonth() + 1).toString().padStart(2, '0');
-        const day = d.getDate().toString().padStart(2, '0');
-        return `${year}-${month}-${day}`;
+    const fmtTime = (ts) => {
+        const d = toDate(ts);
+        return d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+    };
+    const fmtDate = (ts) => {
+        const d = toDate(ts);
+        return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "";
     };
 
-    // Pre-fill values
-    const passDate = formatDateForInput(passData.createdAt || passData.acceptedAt);
-    const tDeparted = formatTimeForInput(passData.acceptedAt || passData.createdAt);
-    const tArrived = formatTimeForInput(passData.arrivedAt);
-    const tLeftDest = formatTimeForInput(passData.departedAt);
-    const tReturned = formatTimeForInput(passData.returnedAt);
+    const initialDate = fmtDate(passData.createdAt || passData.acceptedAt);
+    const initialDeparted = fmtTime(passData.acceptedAt || passData.createdAt);
+    const initialReturned = fmtTime(passData.returnedAt);
 
     modal.innerHTML = `
         <div style="background: white; border-radius: 12px; width: 95%; max-width: 500px; display: flex; flex-direction: column; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
@@ -160,148 +195,131 @@ export async function openFullEditPassModal(passId, passData) {
                 <h2 style="margin: 0; font-size: 1.2rem;">✏️ Edit Pass Record</h2>
                 <span id="close-edit-modal" style="cursor: pointer; font-size: 1.5rem; font-weight: bold;">✖</span>
             </div>
-            
-            <div style="padding: 20px; display: flex; flex-direction: column; gap: 15px; overflow-y: auto; max-height: 80vh;">
+            <div style="padding: 20px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; max-height: 80vh;">
                 <div>
                     <label style="font-weight: bold; display: block; margin-bottom: 5px;">Date of Pass:</label>
-                    <input type="date" id="edit-date" value="${passDate}" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                    <input type="date" id="edit-date" value="${esc(initialDate)}" style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                 </div>
-
                 <div>
                     <label style="font-weight: bold; display: block; margin-bottom: 5px;">Student:</label>
-                    <select id="edit-student" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
-                        <option value="">Loading students...</option>
-                    </select>
+                    <select id="edit-student" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"><option value="">Loading...</option></select>
                 </div>
-
                 <div>
-                    <label style="font-weight: bold; display: block; margin-bottom: 5px;">Origin (Teacher/Room):</label>
-                    <select id="edit-origin" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
-                        <option value="">Loading staff...</option>
-                    </select>
+                    <label style="font-weight: bold; display: block; margin-bottom: 5px;">Origin (Staff / Location):</label>
+                    <select id="edit-origin" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"><option value="">Loading...</option></select>
                 </div>
-
                 <div>
-                    <label style="font-weight: bold; display: block; margin-bottom: 5px;">Destination (Teacher or Room):</label>
-                    <select id="edit-dest" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
-                        <option value="">Loading destinations...</option>
-                    </select>
+                    <label style="font-weight: bold; display: block; margin-bottom: 5px;">Destination (Staff or Location):</label>
+                    <select id="edit-dest" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;"><option value="">Loading...</option></select>
                 </div>
-
-                <div style="background: #f9f9f9; padding: 15px; border-radius: 8px; border: 1px solid #eee;">
+                <div style="background: #f9f9f9; padding: 14px; border-radius: 8px; border: 1px solid #eee;">
                     <label style="font-weight: bold; display: block; margin-bottom: 10px;">Adjust Times:</label>
-                    
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span>🛫 Left Origin:</span>
-                        <input type="time" id="edit-time-departed" value="${tDeparted}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span>📍 Arrived Dest:</span>
-                        <input type="time" id="edit-time-arrived" value="${tArrived}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <span>🚶 Left Dest:</span>
-                        <input type="time" id="edit-time-left-dest" value="${tLeftDest}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span>🏠 Returned:</span>
-                        <input type="time" id="edit-time-returned" value="${tReturned}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;"><span>🛫 Left Origin:</span><input type="time" id="edit-time-departed" value="${esc(initialDeparted)}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;"><span>📍 Arrived Dest:</span><input type="time" id="edit-time-arrived" value="${esc(fmtTime(passData.arrivedAt))}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;"><span>🚶 Left Dest:</span><input type="time" id="edit-time-left-dest" value="${esc(fmtTime(passData.departedAt))}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                    <div style="display: flex; justify-content: space-between; align-items: center;"><span>🏠 Returned:</span><input type="time" id="edit-time-returned" value="${esc(initialReturned)}" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                </div>
+
+                <button id="btn-flag-fraud" type="button" style="padding: 10px; font-size: 1rem; background: white; color: #c62828; border: 1px solid #c62828; border-radius: 6px; cursor: pointer; font-weight: bold;">🚩 Flag as Fraudulent</button>
+                <div id="edit-fraud-box" style="display: none; background: #fff5f5; border: 1px solid #ffcdd2; border-radius: 6px; padding: 10px;">
+                    <textarea id="edit-fraud-reason" rows="2" placeholder="Reason for flagging for admin review..." style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ef9a9a; border-radius: 4px; font-family: inherit; margin-bottom: 8px;"></textarea>
+                    <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                        <button id="btn-cancel-fraud" type="button" style="padding: 6px 12px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer;">Cancel</button>
+                        <button id="btn-confirm-fraud" type="button" style="padding: 6px 12px; border: none; border-radius: 4px; background: #c62828; color: #fff; font-weight: bold; cursor: pointer;">Submit Flag</button>
                     </div>
                 </div>
 
-                <button id="btn-flag-fraud" style="padding: 10px; font-size: 1rem; background: white; color: #c62828; border: 1px solid #c62828; border-radius: 6px; cursor: pointer; font-weight: bold;">🚩 Flag as Fraudulent</button>
-
-                <button id="btn-submit-edit" style="padding: 12px; font-size: 1.1rem; background: #fbc02d; color: #333; border: none; border-radius: 6px; cursor: pointer; margin-top: 10px; font-weight: bold;">Save Changes</button>
+                <button id="btn-submit-edit" type="button" style="padding: 12px; font-size: 1.1rem; background: #fbc02d; color: #333; border: none; border-radius: 6px; cursor: pointer; font-weight: bold;">Save Changes</button>
             </div>
         </div>
     `;
 
-    document.getElementById("close-edit-modal").onclick = () => modal.style.display = "none";
+    document.getElementById("close-edit-modal").onclick = () => { modal.style.display = "none"; };
 
-    // --- FETCH DATA & POPULATE DROPDOWNS ---
+    // Populate dropdowns from cached directory + standardized set names
     try {
-        const usersSnap = await getDocs(collection(db, "users"));
-        const settingsSnap = await getDoc(doc(db, "system", "settings"));
-        const skipRoomsMap = settingsSnap.exists() ? (settingsSnap.data().skipCheckInRooms || {}) : {};
+        const { students, staff } = await getUserDirectory();
+        const studentEmailLower = (passData.studentEmail || "").toLowerCase();
+        const rawTarget = (passData.targetTeacher && passData.targetTeacher !== "No Receiving Teacher" && passData.targetTeacher !== "Unknown") ? passData.targetTeacher : "";
 
-        let studentsHTML = '<option value="" disabled>Select a student...</option>';
-        let staffHTML = '<option value="" disabled>Select staff...</option>';
-        let destHTML = '<option value="" disabled>Select destination...</option>';
-
-        const students = [];
-        const staff = [];
-
-        usersSnap.forEach(docSnap => {
-            const data = docSnap.data();
-            if (data.role === "student") students.push({ id: docSnap.id, name: data.displayName || data.firstName + " " + data.lastName, email: data.email });
-            if (data.role === "teacher") {
-                const formalName = (data.title && data.lastName) ? `${data.title} ${data.lastName}` : (data.lastName || data.displayName);
-                staff.push({ id: docSnap.id, name: formalName, rawName: data.displayName, lastName: data.lastName });
-            }
-        });
-
-        // 1. SMART STUDENT MATCHING
         let studentMatched = false;
-        students.sort((a, b) => a.name.localeCompare(b.name)).forEach(s => {
-            const isSelected = (passData.studentId === s.id || passData.studentName === s.name || passData.studentDisplayName === s.name) ? "selected" : "";
-            if (isSelected) studentMatched = true;
-            studentsHTML += `<option value="${s.id}" data-name="${s.name}" data-email="${s.email}" ${isSelected}>${s.name}</option>`;
+        let studentsHTML = `<option value="" disabled>Select a student...</option>`;
+        students.forEach((s) => {
+            const match = !studentMatched && (
+                passData.studentId === s.id || (studentEmailLower && s.email.toLowerCase() === studentEmailLower)
+                || passData.studentDisplayName === s.name || passData.studentName === s.name
+            );
+            if (match) studentMatched = true;
+            studentsHTML += `<option value="${esc(s.id)}" data-name="${esc(s.name)}" data-email="${esc(s.email)}" ${match ? "selected" : ""}>${esc(s.name)}</option>`;
         });
-        if (!studentMatched && (passData.studentName || passData.studentDisplayName)) {
-            const missingName = passData.studentDisplayName || passData.studentName;
-            studentsHTML = `<option value="${passData.studentId || missingName}" data-name="${missingName}" selected>${missingName} (Legacy Record)</option>` + studentsHTML;
+        if (!studentMatched && (passData.studentDisplayName || passData.studentName)) {
+            const name = passData.studentDisplayName || passData.studentName;
+            studentsHTML = `<option value="${esc(passData.studentId || passData.studentEmail || name)}" data-name="${esc(name)}" data-email="${esc(passData.studentEmail || "")}" selected>${esc(name)} (Legacy)</option>` + studentsHTML;
         }
 
-        // 2. SMART ORIGIN MATCHING
         let originMatched = false;
-        staff.sort((a, b) => a.name.localeCompare(b.name)).forEach(s => {
-            const isSelected = (passData.originTeacher === s.rawName || passData.origin === s.rawName) ? "selected" : "";
-            if (isSelected) originMatched = true;
-            staffHTML += `<option value="${s.rawName}" data-last="${s.lastName}" ${isSelected}>${s.name}</option>`;
+        let originHTML = `<option value="" disabled>Select origin...</option><optgroup label="Staff & Office">`;
+        staff.forEach((s) => {
+            const match = !originMatched && [s.exactDisplayName, s.friendlyName, s.fullName].some((n) => passData.originTeacher === n || passData.origin === n);
+            if (match) originMatched = true;
+            originHTML += `<option value="${esc(s.friendlyName)}" data-exact="${esc(s.exactDisplayName)}" data-category="${esc(s.category)}" ${match ? "selected" : ""}>${esc(s.friendlyName)}</option>`;
         });
-        if (!originMatched && passData.origin) {
-            // Origin was likely a room (e.g. "138 Band") or deleted staff member. Inject it so it shows up.
-            staffHTML = `<option value="${passData.origin}" selected>${passData.origin}</option>` + staffHTML;
+        const guidanceOriginMatch = !originMatched && (passData.origin === "Guidance (Mauss)" || passData.originTeacher === "Guidance (Mauss)");
+        if (guidanceOriginMatch) originMatched = true;
+        originHTML += `</optgroup><optgroup label="Other Origins"><option value="Guidance (Mauss)" data-exact="Guidance (Mauss)" data-category="Guidance (Mauss)" ${guidanceOriginMatch ? "selected" : ""}>Guidance (Mauss)</option></optgroup>`;
+        if (!originMatched && (passData.origin || passData.originRoom)) {
+            const legacy = passData.origin || passData.originRoom;
+            originHTML = `<option value="${esc(legacy)}" data-exact="${esc(passData.originTeacher || legacy)}" data-category="Legacy" selected>${esc(legacy)}</option>` + originHTML;
         }
 
-        // 3. SMART DESTINATION MATCHING
         let destMatched = false;
-        destHTML += `<optgroup label="Staff Members">`;
-        staff.forEach(s => {
-            const isSelected = (passData.targetTeacher === s.rawName || passData.destination === s.rawName) ? "selected" : "";
-            if (isSelected) destMatched = true;
-            destHTML += `<option value="${s.rawName}" data-last="${s.lastName}" ${isSelected}>${s.name}</option>`;
+        let destHTML = `<option value="" disabled>Select destination...</option><optgroup label="Staff & Office (4-Stage)">`;
+        staff.forEach((s) => {
+            const match = !destMatched && ((rawTarget && rawTarget === s.exactDisplayName) || [s.friendlyName, s.fullName, s.exactDisplayName].includes(passData.destination));
+            if (match) destMatched = true;
+            destHTML += `<option value="${esc(s.friendlyName)}" data-exact="${esc(s.exactDisplayName)}" data-category="${esc(s.category)}" ${match ? "selected" : ""}>${esc(s.friendlyName)}</option>`;
+        });
+        destHTML += `</optgroup><optgroup label="Check-In Areas (4-Stage)">`;
+        COMPLEX_LOCATIONS.forEach((loc) => {
+            const match = !destMatched && (passData.destination === loc || passData.destinationRoom === loc);
+            if (match) destMatched = true;
+            destHTML += `<option value="${esc(loc)}" data-exact="${esc(loc)}" data-category="${esc(loc)}" ${match ? "selected" : ""}>${esc(loc)}</option>`;
+        });
+        destHTML += `</optgroup><optgroup label="Restrooms, Drinks & Locker (2-Stage)">`;
+        Object.entries(SIMPLE_LOCATIONS).forEach(([category, locs]) => {
+            locs.forEach((loc) => {
+                const match = !destMatched && (passData.destination === loc || passData.destinationRoom === loc);
+                if (match) destMatched = true;
+                destHTML += `<option value="${esc(loc)}" data-exact="No Receiving Teacher" data-category="${esc(category)}" ${match ? "selected" : ""}>${esc(loc)}</option>`;
+            });
         });
         destHTML += `</optgroup>`;
-
-        let roomsHTML = "";
-        Object.keys(skipRoomsMap).forEach(room => {
-            if (skipRoomsMap[room]) {
-                const isSelected = (passData.destination === room || passData.destinationRoom === room) ? "selected" : "";
-                if (isSelected) destMatched = true;
-                roomsHTML += `<option value="${room}" data-type="room" ${isSelected}>${room} (No Check-in)</option>`;
-            }
-        });
-        if (!destMatched && passData.destination) {
-            // Destination was a standard room not in the skipRoomsMap, or legacy. Inject it.
-            roomsHTML += `<option value="${passData.destination}" data-type="room" selected>${passData.destination}</option>`;
+        if (!destMatched && (passData.destination || passData.destinationRoom)) {
+            const legacy = passData.destination || passData.destinationRoom;
+            const noCheckIn = passData.requiresCheckIn === false || passData.isNoCheckIn === true;
+            const legacyCat = passData.destinationCategory || (noCheckIn ? "Restroom" : "Staff");
+            destHTML = `<option value="${esc(legacy)}" data-exact="${esc(noCheckIn ? "No Receiving Teacher" : (rawTarget || legacy))}" data-category="${esc(legacyCat)}" selected>${esc(legacy)}</option>` + destHTML;
         }
-        
-        if (roomsHTML) destHTML += `<optgroup label="Locations">${roomsHTML}</optgroup>`;
 
         document.getElementById("edit-student").innerHTML = studentsHTML;
-        document.getElementById("edit-origin").innerHTML = staffHTML;
+        document.getElementById("edit-origin").innerHTML = originHTML;
         document.getElementById("edit-dest").innerHTML = destHTML;
-
     } catch (err) {
-        console.error("Failed to load data for edit pass", err);
+        console.error("Failed to load edit dropdowns:", err);
+        showWidgetToast("Error loading staff/student lists.", true);
     }
 
-    // --- FRAUD FLAG LOGIC ---
-    document.getElementById("btn-flag-fraud").onclick = async () => {
-        const reason = prompt("Please enter a reason for flagging this pass as fraudulent:");
-        if (!reason) return;
-
+    // Inline fraud flag box
+    const fraudBox = document.getElementById("edit-fraud-box");
+    const fraudInput = document.getElementById("edit-fraud-reason");
+    document.getElementById("btn-flag-fraud").onclick = () => {
+        fraudBox.style.display = fraudBox.style.display === "none" ? "block" : "none";
+        if (fraudBox.style.display === "block") fraudInput.focus();
+    };
+    document.getElementById("btn-cancel-fraud").onclick = () => { fraudBox.style.display = "none"; };
+    document.getElementById("btn-confirm-fraud").onclick = async () => {
+        const reason = fraudInput.value.trim();
+        if (!reason) { fraudInput.style.borderColor = "#c62828"; fraudInput.focus(); return; }
         try {
             await updateDoc(doc(db, "passes", passId), {
                 status: "fraudulent_review",
@@ -309,84 +327,82 @@ export async function openFullEditPassModal(passId, passData) {
                 flaggedBy: window.currentUser?.displayName || "Teacher",
                 flaggedAt: Timestamp.now()
             });
-            alert("Pass has been flagged for admin review.");
             modal.style.display = "none";
-        } catch (error) {
-            alert("Error flagging pass: " + error.message);
+            showWidgetToast("Pass flagged for admin review.");
+        } catch (err) {
+            console.error("Error flagging pass:", err);
+            showWidgetToast("Failed to flag pass.", true);
         }
     };
 
-    // --- SUBMIT EDIT LOGIC ---
+    // Save changes using standardized set-name fields & 2-stage/4-stage flags
     document.getElementById("btn-submit-edit").onclick = async () => {
         const dateVal = document.getElementById("edit-date").value;
-        const studentSelect = document.getElementById("edit-student");
-        const originSelect = document.getElementById("edit-origin");
-        const destSelect = document.getElementById("edit-dest");
-        
-        const departedTime = document.getElementById("edit-time-departed").value;
-        const arrivedTime = document.getElementById("edit-time-arrived").value;
-        const leftDestTime = document.getElementById("edit-time-left-dest").value;
-        const returnedTime = document.getElementById("edit-time-returned").value;
+        if (!dateVal) { showWidgetToast("Please select a valid date.", true); return; }
 
         const btn = document.getElementById("btn-submit-edit");
         btn.innerText = "⏳ Saving...";
         btn.disabled = true;
 
         try {
-            // Bulletproof Timestamp Builder from retro pass logic
             const makeTS = (timeStr) => {
                 if (!timeStr) return null;
-                const [year, month, day] = dateVal.split("-");
-                const [hours, minutes] = timeStr.split(":");
-                const d = new Date(year, month - 1, day, hours, minutes);
-                return Timestamp.fromDate(d);
+                const [y, m, d] = dateVal.split("-").map(Number);
+                const [hh, mm] = timeStr.split(":").map(Number);
+                return Timestamp.fromDate(new Date(y, m - 1, d, hh, mm));
             };
 
-            const selectedStudent = studentSelect.options[studentSelect.selectedIndex];
-            const selectedOrigin = originSelect.options[originSelect.selectedIndex];
-            const selectedDest = destSelect.options[destSelect.selectedIndex];
-            const isDestRoom = selectedDest.getAttribute("data-type") === "room";
+            const sOpt = document.getElementById("edit-student").selectedOptions[0];
+            const oOpt = document.getElementById("edit-origin").selectedOptions[0];
+            const dOpt = document.getElementById("edit-dest").selectedOptions[0];
+
+            const originFriendly = oOpt?.value || "";
+            const destFriendly = dOpt?.value || "";
+            const destCategory = dOpt?.getAttribute("data-category") || destFriendly;
+            const requiresCheckIn = isComplexPass(destCategory, destFriendly);
+            const targetTeacher = requiresCheckIn ? (dOpt?.getAttribute("data-exact") || destFriendly) : "No Receiving Teacher";
+
+            const departedTime = document.getElementById("edit-time-departed").value;
+            const returnedTime = document.getElementById("edit-time-returned").value;
+            const studentName = sOpt?.getAttribute("data-name") || passData.studentDisplayName || passData.studentName || "";
+            const studentEmail = sOpt?.getAttribute("data-email") || passData.studentEmail || "";
 
             const updateData = {
                 acceptedAt: makeTS(departedTime),
-                arrivedAt: makeTS(arrivedTime),
-                departedAt: makeTS(leftDestTime),
+                arrivedAt: makeTS(document.getElementById("edit-time-arrived").value),
+                departedAt: makeTS(document.getElementById("edit-time-left-dest").value),
                 returnedAt: makeTS(returnedTime),
-                
-                destination: destSelect.value || "",
-                destinationRoom: isDestRoom ? (destSelect.value || "") : "",
-                destinationTeacher: isDestRoom ? "" : (destSelect.value || ""),
-                destTeacherLastName: isDestRoom ? "" : (selectedDest.getAttribute("data-last") || ""),
-                requiresCheckIn: !isDestRoom,
-                targetTeacher: isDestRoom ? "" : (destSelect.value || ""),
-                
-                origin: originSelect.value || "",
-                originTeacher: originSelect.value || "",
-                originTeacherLastName: selectedOrigin.getAttribute("data-last") || "",
-                
-                studentDisplayName: selectedStudent.getAttribute("data-name") || "",
-                studentEmail: selectedStudent.getAttribute("data-email") || "",
-                studentId: selectedStudent.value || "",
-                studentName: selectedStudent.getAttribute("data-name") || "",
-
-                // Audit trail
+                origin: originFriendly,
+                originRoom: originFriendly,
+                originTeacher: oOpt?.getAttribute("data-exact") || originFriendly,
+                originTeacherLastName: "",
+                destination: destFriendly,
+                destinationRoom: destFriendly,
+                destinationCategory: destCategory,
+                destinationTeacher: targetTeacher,
+                targetTeacher,
+                destTeacherLastName: "",
+                requiresCheckIn,
+                isNoCheckIn: !requiresCheckIn,
+                studentDisplayName: studentName,
+                studentName,
+                studentEmail,
+                studentId: sOpt?.value || passData.studentId || studentEmail,
                 editedBy: window.currentUser?.displayName || "A Teacher",
                 lastEditedAt: Timestamp.now()
             };
 
-            // Only track original destination if it wasn't tracked already
-            if (!passData.originalDestination && passData.destination !== destSelect.value) {
-                updateData.originalDestination = passData.destination;
-            }
+            if (dateVal !== initialDate) updateData.createdAt = makeTS(departedTime || "08:00");
+            if (!passData.originalDestination && passData.destination && passData.destination !== destFriendly) updateData.originalDestination = passData.destination;
+            if (!passData.originalAcceptedAt && passData.acceptedAt && departedTime !== initialDeparted) updateData.originalAcceptedAt = passData.acceptedAt;
+            if (!passData.originalReturnedAt && passData.returnedAt && returnedTime !== initialReturned) updateData.originalReturnedAt = passData.returnedAt;
 
             await updateDoc(doc(db, "passes", passId), updateData);
-            
             modal.style.display = "none";
-            alert("✅ Pass history updated successfully.");
-            
+            showWidgetToast("✅ Pass history updated.");
         } catch (err) {
             console.error("🔥 Error saving edit pass:", err);
-            alert("Error saving edit. Please check the browser console.");
+            showWidgetToast("Error saving edit. Check console.", true);
             btn.innerText = "Save Changes";
             btn.disabled = false;
         }

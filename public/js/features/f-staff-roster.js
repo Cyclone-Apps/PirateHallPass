@@ -1,6 +1,6 @@
 // public/js/features/f-staff-roster.js
 import { db } from "../firebase-config.js";
-import { collection, doc, setDoc, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { collection, doc, setDoc, deleteDoc, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 // Keep a local copy of the staff list available for other modules
 export let activeStaffList = [];
@@ -11,7 +11,7 @@ export function initStaffRoster() {
 }
 
 function bindRosterEvents() {
-    // 1. Modal Toggles
+    // 1. Modal Toggles & Button Clicks
     document.addEventListener("click", async (e) => {
         if (e.target.closest("#btn-open-teacher-management")) {
             document.getElementById("teacher-management-modal")?.classList.remove("hidden");
@@ -28,53 +28,55 @@ function bindRosterEvents() {
 
         // 2. Add New Teacher Manually
         if (e.target.id === "btn-save-new-teacher") {
-    // 1. Get values from the correct three inputs
-    const firstName = document.getElementById("new-teacher-fname").value.trim();
-    const lastName = document.getElementById("new-teacher-lname").value.trim();
-    const email = document.getElementById("new-teacher-email").value.trim().toLowerCase();
-    
-    // 2. Validate all three fields
-    if (!firstName || !lastName || !email) {
-        return alert("Please fill out First Name, Last Name, and Email.");
-    }
-    
-    // 3. Combine names for your database's displayName field
-    const fullName = `${firstName} ${lastName}`;
-    
-    e.target.innerText = "Saving...";
-    
-    try {
-        // 4. Save to database using the combined name
-        await setDoc(doc(db, "users", email), { 
-            displayName: fullName, 
-            email: email, 
-            role: "teacher" 
-        }, { merge: true });
-        
-        // 5. Clear the correct inputs and close modal
-        document.getElementById("new-teacher-fname").value = "";
-        document.getElementById("new-teacher-lname").value = "";
-        document.getElementById("new-teacher-email").value = "";
-        document.getElementById("add-teacher-modal")?.classList.add("hidden");
-        
-        alert("Teacher successfully added to the database!");
-    } catch (err) { 
-        alert("Error adding teacher."); 
-        console.error("Save error:", err);
-    }
-    
-    e.target.innerText = "Save Teacher";
-}
-
-        // 3. Lunch Pill Toggles
-        if (e.target.classList.contains("lunch-option")) {
-            const pill = e.target.closest(".teacher-lunch-pill");
-            const teacherId = pill.dataset.id;
-            let selectedLunch = e.target.dataset.value; 
+            const firstName = document.getElementById("new-teacher-fname").value.trim();
+            const lastName = document.getElementById("new-teacher-lname").value.trim();
+            const email = document.getElementById("new-teacher-email").value.trim().toLowerCase();
             
-            if (pill.dataset.lunch === selectedLunch) selectedLunch = "none";
-            setDoc(doc(db, "users", teacherId), { lunch: selectedLunch }, { merge: true });
-        }        
+            if (!firstName || !lastName || !email) {
+                return alert("Please fill out First Name, Last Name, and Email.");
+            }
+            
+            const fullName = `${firstName} ${lastName}`;
+            e.target.innerText = "Saving...";
+            
+            try {
+                // Default new staff to "Staff" category
+                await setDoc(doc(db, "users", email), { 
+                    displayName: fullName, 
+                    email: email, 
+                    role: "teacher",
+                    category: "Staff" 
+                }, { merge: true });
+                
+                document.getElementById("new-teacher-fname").value = "";
+                document.getElementById("new-teacher-lname").value = "";
+                document.getElementById("new-teacher-email").value = "";
+                document.getElementById("add-teacher-modal")?.classList.add("hidden");
+                
+                alert("Teacher successfully added to the database!");
+            } catch (err) { 
+                alert("Error adding teacher."); 
+                console.error("Save error:", err);
+            }
+            
+            e.target.innerText = "Save Teacher";
+        }
+
+        // 3. Delete Staff Member
+        const deleteBtn = e.target.closest(".btn-delete-staff");
+        if (deleteBtn) {
+            const uid = deleteBtn.dataset.uid;
+            const staffName = deleteBtn.dataset.name;
+
+            if (confirm(`Are you sure you want to completely remove ${staffName}? This cannot be undone.`)) {
+                try {
+                    await deleteDoc(doc(db, "users", uid));
+                } catch (err) {
+                    console.error("Error deleting staff:", err);
+                    alert("Failed to delete staff member.");
+                }
+            }
+        }
     });
 
     // 4. Live Search & Inputs
@@ -123,6 +125,18 @@ function bindRosterEvents() {
                 } catch (err) { e.target.style.borderColor = "red"; }
             }
 
+            // --- Category Edit Logic ---
+            if (e.target.classList.contains("teacher-category-select")) {
+                const uid = e.target.getAttribute("data-uid");
+                const newCategory = e.target.value;
+                
+                e.target.style.borderColor = "#0277bd";
+                try {
+                    await setDoc(doc(db, "users", uid), { category: newCategory }, { merge: true });
+                    e.target.style.borderColor = "green";
+                } catch (err) { e.target.style.borderColor = "red"; }
+            }
+
             // --- First Name Edit Logic ---
             if (e.target.classList.contains("teacher-fname-input")) {
                 const uid = e.target.getAttribute("data-uid");
@@ -156,18 +170,6 @@ function bindRosterEvents() {
                         manualNameOverride: true
                     }, { merge: true });
                     e.target.style.borderColor = "green";
-                } catch (err) { e.target.style.borderColor = "red"; }
-            }
-
-            // --- Map Name Edit Logic ---
-            if (e.target.classList.contains("teacher-map-name-input")) {
-                const uid = e.target.getAttribute("data-uid");
-                const newMapName = e.target.value.trim();
-                
-                e.target.style.borderColor = "#0277bd";
-                try {
-                    await setDoc(doc(db, "users", uid), { mapName: newMapName }, { merge: true });
-                    e.target.style.borderColor = "green"; 
                 } catch (err) { e.target.style.borderColor = "red"; }
             }
         });
@@ -215,12 +217,8 @@ function listenToTeacherRoster() {
             const lastName = data.lastName || "";
             const email = data.email || data.id;
             const isAdmin = data.role === "admin";
-            const lunchShift = data.lunch || "none";
-            const isA = lunchShift === "A";
-            const isB = lunchShift === "B";
-            
-            const mapName = data.mapName || lastName || "";
             let currentTitle = data.title || "";
+            let currentCategory = data.category || "Staff"; // Default to "Staff"
 
             datalistHTML += `<option value="${data.displayName || firstName}">`;
 
@@ -235,18 +233,18 @@ function listenToTeacherRoster() {
             });
             titleDropdown += `</select>`;
 
-            const mapNameInput = `<input type="text" class="teacher-map-name-input" data-uid="${data.id}" value="${mapName}" placeholder="e.g. Smith" style="padding: 6px; border-radius: 4px; border: 1px solid #ccc; width: 100%; max-width: 100px; text-align: center; outline: none;" />`;
+            // Category Dropdown
+            const categoryOptions = ["Staff", "Superintendent", "Principal", "Guidance", "HS Secretary", "Super. Secretary", "Director of Business", "Do Not Display"];
+            let categoryDropdown = `<select class="teacher-category-select" data-uid="${data.id}" style="padding: 6px; border-radius: 4px; border: 1px solid #ccc; width: 100%; max-width: 150px; outline: none;">`;
+            categoryOptions.forEach(opt => {
+                categoryDropdown += `<option value="${opt}" ${currentCategory === opt ? "selected" : ""}>${opt}</option>`;
+            });
+            categoryDropdown += `</select>`;
 
             const checkboxHTML = `<div style="text-align: center;"><input type="checkbox" class="teacher-admin-toggle" data-email="${email}" ${isAdmin ? "checked" : ""} style="width: 18px; height: 18px; cursor: pointer;" /></div>`;
-
-            const lunchHTML = `
-                <div style="text-align: center;">
-                    <div class="teacher-lunch-pill" data-id="${data.id}" data-lunch="${lunchShift}" style="display: inline-flex; border-radius: 20px; overflow: hidden; border: 1px solid #ccc; cursor: pointer; user-select: none; font-size: 0.9rem;">
-                        <div class="lunch-option" data-value="A" style="padding: 6px 16px; background: ${isA ? '#c62828' : '#f8f9fa'}; color: ${isA ? 'white' : '#444'}; font-weight: bold; transition: 0.2s;">A</div>
-                        <div class="lunch-option" data-value="B" style="padding: 6px 16px; background: ${isB ? '#c62828' : '#f8f9fa'}; color: ${isB ? 'white' : '#444'}; font-weight: bold; border-left: 1px solid #ccc; transition: 0.2s;">B</div>
-                    </div>
-                </div>
-            `;
+            
+            // Delete Button
+            const deleteHTML = `<button class="btn-delete-staff" data-uid="${data.id}" data-name="${firstName} ${lastName}" style="background: transparent; border: none; cursor: pointer; font-size: 1.2rem; color: #d32f2f;" title="Delete Staff">🗑️</button>`;
 
            html += `
                 <tr class="staff-roster-row" data-uid="${data.id}" style="border-bottom: 1px solid #eee; transition: background 0.2s;" onmouseover="this.style.background='#f9f9f9'" onmouseout="this.style.background='white'">
@@ -254,9 +252,9 @@ function listenToTeacherRoster() {
                     <td style="padding: 12px;">${lnameInput}</td>
                     <td style="padding: 12px; color: #666; font-size: 0.9rem;">${email}</td>
                     <td style="padding: 12px; text-align: center;">${titleDropdown}</td>
-                    <td style="padding: 12px; text-align: center;">${mapNameInput}</td>
-                    <td style="padding: 12px;">${checkboxHTML}</td>
-                    <td style="padding: 12px;">${lunchHTML}</td>
+                    <td style="padding: 12px; text-align: center;">${categoryDropdown}</td>
+                    <td style="padding: 12px; text-align: center;">${checkboxHTML}</td>
+                    <td style="padding: 12px; text-align: center;">${deleteHTML}</td>
                 </tr>
             `;
         });

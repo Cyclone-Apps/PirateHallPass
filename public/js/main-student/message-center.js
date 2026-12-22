@@ -7,6 +7,24 @@ import { getAdjustedNow } from "../modules/time-engine.js";
 let currentProxyPassesHTML = "";
 let currentAdminAnnouncementText = "";
 
+// Track active listeners so Sleep Mode can cleanly unsubscribe them
+let unsubAnnouncements = null;
+let unsubProxyPasses = null;
+
+/**
+ * 🛑 Shuts down Message Center listeners (called by Sleep Mode)
+ */
+export function stopMessageCenterListeners() {
+    if (typeof unsubAnnouncements === "function") {
+        unsubAnnouncements();
+        unsubAnnouncements = null;
+    }
+    if (typeof unsubProxyPasses === "function") {
+        unsubProxyPasses();
+        unsubProxyPasses = null;
+    }
+}
+
 /**
  * 🎨 Renders Admin Announcements and Proxy Passes into the Message Center container.
  */
@@ -41,9 +59,11 @@ export function renderMessageCenter() {
  * 📢 Initializes the real-time listener for school-wide or targeted announcements.
  */
 export function initAnnouncementsListener(currentUser) {
+    if (typeof unsubAnnouncements === "function") unsubAnnouncements();
+
     const qAnnouncements = query(collection(db, "announcements"), where("active", "==", true));
     
-    onSnapshot(qAnnouncements, (snapshot) => {
+    unsubAnnouncements = onSnapshot(qAnnouncements, (snapshot) => {
         let validMessages = [];
         const userEmail = currentUser?.email;
         
@@ -78,76 +98,79 @@ export function initAnnouncementsListener(currentUser) {
 
 /**
  * 🎫 Initializes the real-time listener for proxy passes sent to the student's inbox.
+ * OPTIMIZED: Filters directly in Firestore by uiLocation == "message_center"
  */
 export function initProxyPassListener(studentEmail) {
     if (!studentEmail) return;
+    if (typeof unsubProxyPasses === "function") unsubProxyPasses();
 
     const qProxyPasses = query(
         collection(db, "passes"), 
-        where("studentEmail", "==", studentEmail.toLowerCase())
+        where("studentEmail", "==", studentEmail.toLowerCase()),
+        where("uiLocation", "==", "message_center")
     );
     
-    onSnapshot(qProxyPasses, (snapshot) => {
+    unsubProxyPasses = onSnapshot(qProxyPasses, (snapshot) => {
         let passMessages = [];
         
         snapshot.forEach((docSnap) => {
             const passData = docSnap.data();
             const passId = docSnap.id;
             
-            if (passData.uiLocation === "message_center") {
-                let dateStr = "upcoming date";
-                if (passData.scheduledDate) {
-                    const d = new Date(passData.scheduledDate + "T12:00:00");
-                    if (!isNaN(d)) dateStr = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-                }
-
-                const isTardy = passData.type === "tardy";
-                const isRequired = passData.passType && passData.passType.toLowerCase() === "required";
-                const teacherName = passData.senderName || passData.teacherName || "Teacher";
-                
-                let headerTitle = "";
-                let middleText = "";
-                let actionButtonsHtml = "";
-                
-                if (isTardy) {
-                    headerTitle = `⏳ Tardy Pass from ${teacherName}:`;
-                    middleText = `<span style="font-size: 0.95rem; color: #333; display: inline-block; margin-top: 4px;">You received a Tardy Pass to <strong>${passData.destination}</strong>.</span>`;
-                    actionButtonsHtml = `<button onclick="window.viewScheduledPass('${passId}')" style="background: #4593F1; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">👁️ View</button>`;
-                } else {
-                    const passLabel = isRequired ? "Required Pass" : "Scheduled Pass";
-                    headerTitle = `🎫 ${passLabel} from ${teacherName} on ${dateStr}.`;
-
-                    const today = getAdjustedNow();
-                    const yyyy = today.getFullYear();
-                    const mm = String(today.getMonth() + 1).padStart(2, '0');
-                    const dd = String(today.getDate()).padStart(2, '0');
-                    const todayStr = `${yyyy}-${mm}-${dd}`;
-
-                    if (passData.scheduledDate === todayStr) {
-                        actionButtonsHtml = `
-                            <div style="display: flex; gap: 8px; width: 100%;">
-                                <button onclick="window.viewScheduledPass('${passId}')" style="flex: 1; background: #4593F1; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">👁️ View</button>
-                                <button onclick="window.useScheduledPass('${passId}')" style="flex: 1; background: #28a745; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">🚀 Use</button>
-                            </div>`;
-                    } else {
-                        actionButtonsHtml = `<button onclick="window.viewScheduledPass('${passId}')" style="background: #4593F1; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">👁️ View</button>`;
-                    }
-                }
-                
-                let msgHtml = `
-                    <div style="background: #ebf4ff; border: 1px solid #4593F1; padding: 12px; border-radius: 8px; margin-bottom: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                        <strong style="color: #0d47a1; font-weight: 800; font-size: 1rem; display: block; margin-bottom: ${middleText ? '4px' : '10px'};">${headerTitle}</strong>
-                        ${middleText}
-                        <div style="margin-top: 10px;">
-                            ${actionButtonsHtml}
-                        </div>
-                    </div>`;
-                passMessages.push(msgHtml);
+            let dateStr = "upcoming date";
+            if (passData.scheduledDate) {
+                const d = new Date(passData.scheduledDate + "T12:00:00");
+                if (!isNaN(d)) dateStr = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
             }
+
+            const isTardy = passData.type === "tardy";
+            const isRequired = passData.passType && passData.passType.toLowerCase() === "required";
+            const teacherName = passData.senderName || passData.teacherName || "Teacher";
+            
+            let headerTitle = "";
+            let middleText = "";
+            let actionButtonsHtml = "";
+            
+            if (isTardy) {
+                headerTitle = `⏳ Tardy Pass from ${teacherName}:`;
+                middleText = `<span style="font-size: 0.95rem; color: #333; display: inline-block; margin-top: 4px;">You received a Tardy Pass to <strong>${passData.destination}</strong>.</span>`;
+                actionButtonsHtml = `<button onclick="window.viewScheduledPass('${passId}')" style="background: #4593F1; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">👁️ View</button>`;
+            } else {
+                const passLabel = isRequired ? "Required Pass" : "Scheduled Pass";
+                headerTitle = `🎫 ${passLabel} from ${teacherName} on ${dateStr}.`;
+
+                const today = getAdjustedNow();
+                const yyyy = today.getFullYear();
+                const mm = String(today.getMonth() + 1).padStart(2, '0');
+                const dd = String(today.getDate()).padStart(2, '0');
+                const todayStr = `${yyyy}-${mm}-${dd}`;
+
+                if (passData.scheduledDate === todayStr) {
+                    actionButtonsHtml = `
+                        <div style="display: flex; gap: 8px; width: 100%;">
+                            <button onclick="window.viewScheduledPass('${passId}')" style="flex: 1; background: #4593F1; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">👁️ View</button>
+                            <button onclick="window.useScheduledPass('${passId}')" style="flex: 1; background: #28a745; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">🚀 Use</button>
+                        </div>`;
+                } else {
+                    actionButtonsHtml = `<button onclick="window.viewScheduledPass('${passId}')" style="background: #4593F1; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: opacity 0.2s;">👁️ View</button>`;
+                }
+            }
+            
+            let msgHtml = `
+                <div style="background: #ebf4ff; border: 1px solid #4593F1; padding: 12px; border-radius: 8px; margin-bottom: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <strong style="color: #0d47a1; font-weight: 800; font-size: 1rem; display: block; margin-bottom: ${middleText ? '4px' : '10px'};">${headerTitle}</strong>
+                    ${middleText}
+                    <div style="margin-top: 10px;">
+                        ${actionButtonsHtml}
+                    </div>
+                </div>`;
+            passMessages.push(msgHtml);
         });
 
         currentProxyPassesHTML = passMessages.join("");
         renderMessageCenter();
+    }, (error) => {
+        console.error("Error listening to proxy passes:", error);
     });
 }
 
@@ -165,5 +188,4 @@ window.dismissAnnouncement = async (docId) => {
     }
 };
 
-// Map renderer to window so other files (like the pass engine) can trigger updates when needed
 window.renderMessageCenter = renderMessageCenter;

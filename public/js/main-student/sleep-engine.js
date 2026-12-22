@@ -1,6 +1,7 @@
 // public/js/main-student/sleep-engine.js
 
 import { activeStudentPassListener } from '../modules/pass-engine.js'; 
+import { stopMessageCenterListeners } from './message-center.js';
 
 let idleTimer;
 const IDLE_TIMEOUT_MS = 9 * 60 * 1000; // 9 minutes in milliseconds
@@ -24,6 +25,8 @@ export function putAppToSleep() {
     if (typeof activeStudentPassListener === 'function') {
         activeStudentPassListener();
     }
+
+    stopMessageCenterListeners();
 
     // 2. Build the Sleep Screen Overlay
     const overlay = document.createElement("div");

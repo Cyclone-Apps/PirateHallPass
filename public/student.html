@@ -26,30 +26,49 @@
 <body id="student-body">
 
     <!-- ========================================== -->
-<!-- 🏴‍☠️ GLOBAL LOADING SPINNER OVERLAY        -->
-<!-- ========================================== -->
-<div id="loading-overlay" class="hidden">
-    <img src="./Pirate-Pass-Think.gif" alt="Loading..." style="width: 120px; height: 120px;" />
-    <h2 style="color: #333; margin-top: 15px; font-family: sans-serif;">Securing Pass...</h2>
-</div>
+    <!-- 🏴‍☠️ GLOBAL LOADING SPINNER OVERLAY        -->
+    <!-- ========================================== -->
+    <div id="loading-overlay" class="hidden">
+        <img src="./Pirate-Pass-Think.gif" alt="Loading..." style="width: 120px; height: 120px;" />
+        <h2 style="color: #333; margin-top: 15px; font-family: sans-serif;">Securing Pass...</h2>
+    </div>
     
     <header id="global-header"></header>
 
-            <script type="module" src="./js/features/f-schedule-utils.js"></script>
-            <script type="module" src="./js/features/f-schedule-popup.js"></script>
-
-
-    <main id="screen-dashboard" class="kiosk-grid" style="display: none;">
-        
-        <div id="kiosk-main-widget" class="kiosk-main">
-            </div>
-
-        <aside id="kiosk-sidebar-widget" class="kiosk-sidebar">
-
-            </aside>
-
+    <!-- ========================================== -->
+    <!-- 🌟 NEW DASHBOARD CONTAINER                 -->
+    <!-- ========================================== -->
+    <!-- This is where student-ui.js will inject the new 65/35 quadrant layout -->
+    <main id="screen-dashboard" style="display: none; padding: 20px; height: calc(100vh - 80px);">
+        <div id="kiosk-main-widget" style="width: 100%; height: 100%;">
+            <!-- Layout injected here by renderStudentDashboard() -->
+        </div>
     </main>
 
+    <!-- ========================================== -->
+    <!-- 🛑 OLD INACTIVE CODE (Saved for reference) -->
+    <!-- ========================================== -->
+    <!--
+    <script type="module" src="./js/features/f-schedule-utils.js"></script>
+    <script type="module" src="./js/features/f-schedule-popup.js"></script>
+
+    <main id="screen-dashboard-old" class="kiosk-grid" style="display: none;">
+        <div id="kiosk-main-widget-old" class="kiosk-main">
+        </div>
+
+        <aside id="kiosk-sidebar-widget" class="kiosk-sidebar">
+        </aside>
+    </main>
+
+    <div id="map-modal-container"></div>
+    <div id="schedule-modal-container"></div>
+    <div id="staff-modal-container"></div>
+    <div id="student-schedule-status-bar" style="padding: 12px; border-radius: 6px; text-align: center; font-size: 1.1rem; margin-bottom: 15px; font-weight: 500; transition: all 0.3s ease;">⏳ Synchronizing Time Engine...</div>
+    -->
+
+    <!-- ========================================== -->
+    <!-- 🔐 LOGIN SCREEN (Still Active)             -->
+    <!-- ========================================== -->
     <main id="screen-login" class="kiosk-main" style="display: flex;">
         <div class="kiosk-card panel">
             <h2 style="color: var(--pirate-red); margin-top: 0;">Student Sign In</h2>
@@ -58,10 +77,10 @@
         </div>
     </main>
 
-    <div id="map-modal-container"></div>
-    <div id="schedule-modal-container"></div>
-    <div id="staff-modal-container"></div>
-<div id="student-schedule-status-bar" style="padding: 12px; border-radius: 6px; text-align: center; font-size: 1.1rem; margin-bottom: 15px; font-weight: 500; transition: all 0.3s ease;">⏳ Synchronizing Time Engine...</div>
-    <script type="module" src="js/main-student.js"></script>
+    <!-- 🛑 OLD SCRIPT (Deactivated to prevent flash/conflict) -->
+    <!-- <script type="module" src="js/main-student.js"></script> -->
+    
+    <!-- 🟢 NEW LIGHTWEIGHT ENTRY POINT -->
+    <script type="module" src="js/bootloader.js"></script>
 </body>
 </html>
